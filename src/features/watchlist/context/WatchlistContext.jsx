@@ -7,13 +7,44 @@ import React, {
 } from 'react'
 import { useAuthUser } from '../../auth'
 
-// Watchlist is a separate domain from auth.
-// It depends on userId (from auth) but owns its own state tree.
-// Splitting these two contexts prevents watchlist updates from re-rendering
-// auth-dependent components and vice versa.
 const WatchlistContext = createContext(null)
 
 const WATCHLIST_KEY = (userId) => `cinevault_watchlist_${userId}`
+
+
+function parseWatchlist(raw) {
+  try {
+    if (!raw) return []
+
+    const parsed = JSON.parse(raw)
+
+    // Guard 1 — must be an array
+    if (!Array.isArray(parsed)) {
+      console.warn('[WatchlistContext] localStorage value is not an array — resetting')
+      return null // signals caller to clear storage
+    }
+
+    // Guard 2 — each item must have minimum required shape
+    const valid = parsed.filter((item) => {
+      if (!item || typeof item !== 'object') return false
+      if (typeof item.id !== 'number')      return false
+      if (typeof item.title !== 'string')   return false
+      return true
+    })
+
+    if (valid.length !== parsed.length) {
+      console.warn(
+        `[WatchlistContext] filtered ${parsed.length - valid.length} malformed item(s) from watchlist`
+      )
+    }
+
+    return valid
+  } catch (_) {
+    // JSON.parse threw — raw value is not valid JSON at all
+    console.warn('[WatchlistContext] localStorage value is not valid JSON — resetting')
+    return null // signals caller to clear storage
+  }
+}
 
 export function WatchlistProvider({ children }) {
   const user = useAuthUser()
@@ -27,25 +58,34 @@ export function WatchlistProvider({ children }) {
       setWatchlist([])
       return
     }
-    try {
-      const stored = localStorage.getItem(key)
-      setWatchlist(stored ? JSON.parse(stored) : [])
-    } catch (_) {
+
+    const raw    = localStorage.getItem(key)
+    const result = parseWatchlist(raw)
+
+    if (result === null) {
+      // Corrupt data — clear storage and start fresh rather than crashing
+      localStorage.removeItem(key)
       setWatchlist([])
+    } else {
+      setWatchlist(result)
     }
   }, [key])
 
-  // Side effect belongs in useEffect, not inside the state updater.
-  // This runs after React commits — exactly once per watchlist change.
-  // Fixes the stale closure + impure updater bugs from the original code.
+  
   useEffect(() => {
     if (!key) return
-    localStorage.setItem(key, JSON.stringify(watchlist))
+    try {
+      localStorage.setItem(key, JSON.stringify(watchlist))
+    } catch (err) {
+      
+      if (err.name === 'QuotaExceededError') {
+        console.warn('[WatchlistContext] localStorage quota exceeded — watchlist will not persist')
+      }
+    }
   }, [watchlist, key])
 
-  // Pure updater — no side effects inside setState.
-  // Functional form ensures correct `prev` even when React batches rapid clicks.
-  // Example: clicking "+ Watchlist" on 3 cards fast — all 3 are added correctly.
+  // Pure updaters — no side effects inside setState.
+  // Functional form ensures correct `prev` even under React 18 batching.
   const addToWatchlist = useCallback((movie) => {
     setWatchlist((prev) => {
       if (prev.some((m) => m.id === movie.id)) return prev
