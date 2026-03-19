@@ -1,20 +1,20 @@
-# 🎬 Movie Watchlist v2 — Refactored Architecture
+# Movie watchlist
 
-Pattern A — Layered Architecture with Organised Components.
+Movie discovery and watchlist app built with React 18, Vite, and Tailwind CSS.
 
 ---
 
-## Quick Start
+## Setup
 
 ```bash
-# 1. Install dependencies
+# 1. Install
 npm install
 
-# 2. Add your TMDB API key
+# 2. Add your TMDB API key (free at themoviedb.org/settings/api)
 cp .env.example .env
-# Edit .env: VITE_TMDB_API_KEY=your_key_here
+# Edit .env → VITE_TMDB_API_KEY=your_key_here
 
-# 3. Start dev server
+# 3. Run
 npm run dev
 ```
 
@@ -24,123 +24,61 @@ Open **http://localhost:5173**
 
 ---
 
-## Project Structure
+## Stack
+
+| | |
+|---|---|
+| UI | React 18 |
+| Build | Vite 5 |
+| Styling | Tailwind CSS 3 + CVA |
+| Routing | React Router 6 |
+| Data | TMDB API (public, free) |
+
+---
+
+## Structure
 
 ```
 src/
-│
-├── app/                          # App-wide composition — no business logic
-│   ├── providers.jsx             # All context providers in dependency order
-│   └── routes.jsx                # All route definitions + lazy loading
-│
-├── components/                   # Shared UI — organised by responsibility
-│   ├── ui/                       # Generic, zero business logic
-│   │   ├── ErrorBoundary/        # Class component error boundary
-│   │   └── PageLoader/           # Full-page loading state
-│   ├── layout/                   # Structural components on every page
-│   │   └── Navbar/               # Navigation, auth state, watchlist badge
-│   └── movie/                    # Feature-specific to movies
-│       ├── MovieCard/            # Card + Skeleton + LazyPoster
-│       └── WatchlistButton/      # Bookmark toggle
-│
-├── features/                     # Self-contained feature modules
-│   ├── auth/                     # User identity
-│   │   ├── context/              # 3 split contexts (user, actions, loading)
-│   │   ├── components/           # ProtectedRoute
-│   │   └── index.js              # Public API — import from here only
-│   ├── watchlist/                # User's saved movies
-│   │   ├── context/              # WatchlistContext + useWatchlist
-│   │   └── index.js              # Public API
-│   └── movies/                   # TMDB integration
-│       ├── services/tmdb.js      # API client + TTL cache + deduplication
-│       └── index.js              # Public API
-│
-├── hooks/                        # Generic reusable hooks — one file each
-│   ├── useDebounce.js
-│   ├── useFetch.js
-│   ├── useInfiniteScroll.js
-│   ├── useLazyImage.js
-│   ├── useScrollDirection.js
-│   └── index.js                  # Barrel export only
-│
-├── pages/                        # Route-level components — thin orchestration
-│   ├── home/
-│   ├── search/
-│   ├── movie-details/
-│   ├── watchlist/
-│   ├── auth/
-│   └── not-found/
-│
-├── styles/                       # Global styles split by concern
-│   ├── index.css                 # Entry + Tailwind directives + base layer
-│   ├── animations.css            # Keyframes only
-│   └── components.css            # @layer components (shimmer, btn-*, etc.)
-│
-└── utils/                        # Pure functions — no React, no API
-    ├── formatters.js             # formatYear, formatRating, formatRuntime
-    └── index.js                  # Barrel export
+├── app/                  # providers.jsx, routes.jsx
+├── components/
+│   ├── ui/               # Button, Input, ErrorBoundary, PageLoader
+│   ├── layout/           # Navbar
+│   └── movie/            # MovieCard, MovieCardSkeleton, WatchlistButton
+├── features/
+│   ├── auth/             # context (3 split), ProtectedRoute
+│   ├── watchlist/        # context, useWatchlist
+│   └── movies/           # TMDB service + cache
+├── hooks/                # useDebounce, useFetch, useInfiniteScroll,
+│                         # useLazyImage, useScrollDirection
+├── pages/                # home, search, movie-details, watchlist, auth, not-found
+├── styles/               # index.css (Tailwind + base layer only)
+├── utils/                # formatters.js, constants.js
+└── App.jsx
 ```
 
 ---
 
-## Key Architectural Decisions
+## Routes
 
-### Context Split — Minimised Re-render Blast Radius
-
-Auth state is split into three contexts instead of one:
-
-| Context | Updates when | Subscribers |
-|---|---|---|
-| `AuthUserContext` | Login / Logout | Components that need the user object |
-| `AuthActionsContext` | Never (stable callbacks) | Components that call login/logout |
-| `AuthLoadingContext` | Once on mount | ProtectedRoute only |
-
-`WatchlistContext` is fully separated from auth — same domain boundary principle.
-
-### Watchlist Bugs Fixed
-
-- **Impure updater**: `localStorage.setItem` moved out of `setState` and into `useEffect`
-- **Fast-click race**: Pure functional updaters now chain correctly under React 18 batching
-- **Stale closure**: `addToWatchlist` has empty deps — never recreated
-
-### Barrel Exports
-
-Every feature and component folder exposes a public API via `index.js`.
-Import from the barrel, never from internal subpaths:
-
-```js
-// ✅ correct — imports from public API
-import { useAuth, ProtectedRoute } from '../features/auth'
-import { MovieCard, MovieCardSkeleton } from '../components/movie'
-
-// ❌ wrong — leaks internal structure
-import { useAuth } from '../features/auth/context/AuthContext'
-```
-
-### Hooks Split — One File Per Hook
-
-Each hook has its own file for discoverability, co-located tests, and tree-shaking.
-The barrel `hooks/index.js` preserves the same import syntax:
-
-```js
-import { useDebounce, useInfiniteScroll } from '../hooks'
-```
-
-### Formatters Extracted from API Layer
-
-`formatYear`, `formatRating`, `formatRuntime` now live in `utils/formatters.js`.
-Components can import formatting without pulling in the TMDB service module.
-
----
-
-## Import Rules (enforced by convention, ESLint in production)
-
-| Layer | Can import from |
+| Route | Access |
 |---|---|
-| `pages/` | `features/`, `components/`, `hooks/`, `utils/` |
-| `components/` | `features/`, `hooks/`, `utils/` |
-| `features/` | Other features (via barrel only), `hooks/`, `utils/` |
-| `hooks/` | Nothing app-specific |
-| `utils/` | Nothing (pure functions only) |
+| `/` | Home — trending + popular |
+| `/search` | Search with infinite scroll |
+| `/movie/:id` | Movie details |
+| `/watchlist` | Saved films — auth required |
+| `/auth` | Login / signup |
 
-No circular dependencies. Lower layers never import from higher layers.
+---
+
+## Key Decisions
+
+**Caching** — custom in-memory TTL cache in `features/movies/services/tmdb.js`. No TanStack Query dependency. TTLs: search 2m, details 10m, genres 1h.
+
+**Auth** — mock localStorage session. Context split into three (`AuthUserContext`, `AuthActionsContext`, `AuthLoadingContext`) to minimise re-renders. Replace with Supabase Auth in production — only `features/auth/context/AuthContext.jsx` changes.
+
+**Watchlist** — persisted to `localStorage` per user key. Pure state updaters + `useEffect` for storage sync. Shape-validated on rehydration to handle corrupt data.
+
+**Performance** — `IntersectionObserver` for infinite scroll (200px rootMargin) and lazy images (300px rootMargin). `React.memo` on `MovieCard`. `React.lazy` code splitting on all pages.
+
+**Styling** — all keyframes and plugin utilities in `tailwind.config.js`. Button and Input variants via CVA. No global CSS classes except `shimmer`, `spinner`, `page-enter`, `nav-link`, `grain-overlay`.
